@@ -1,11 +1,17 @@
+from __future__ import annotations
+
+import builtins
 import importlib
 import io
 import json
 import textwrap
+import types
+import typing
 from dataclasses import dataclass
 from enum import Enum
 from types import NoneType, UnionType
 from typing import (
+    TYPE_CHECKING,
     Annotated,
     Any,
     Literal,
@@ -29,29 +35,35 @@ from ruamel.yaml.scalarstring import LiteralScalarString
 
 from django_setup_configuration.configuration import BaseConfigurationStep
 
+if TYPE_CHECKING:
+    from typing_extensions import TypeForm
+
 NO_EXAMPLE = object()
 
 
-def extract_literal_values(annotation: type | None) -> list:
+def extract_literal_values(annotation: TypeForm[object] | None) -> list[object]:
     """
-    Checks if the given type annotation is a Literal or contains Literals.
-    If Literals are found, extracts all their values into a list.
+    Extracts the values a type annotation enumerates: those of a Literal, the
+    member values of an Enum, and those of every Literal and Enum in an
+    Annotated, Union or tuple. The empty string is left out.
     """
-    if get_origin(annotation) == Literal:
-        # Direct Literal: Return True and its values
-        return [val for val in list(get_args(annotation)) if val != ""]
+    match get_origin(annotation), annotation:
+        case typing.Literal, _:
+            values = get_args(annotation)
+        case _, type() as enum_type if issubclass(enum_type, Enum):
+            values = [member.value for member in enum_type]
+        case typing.Annotated, _:
+            return extract_literal_values(get_args(annotation)[0])
+        case typing.Union | types.UnionType | builtins.tuple, _:
+            return [
+                value
+                for arg in get_args(annotation)
+                for value in extract_literal_values(arg)
+            ]
+        case _:
+            return []
 
-    if get_origin(annotation) in {Union, tuple}:
-        # Union or composite type: Recursively check each argument
-        values = []
-        for arg in get_args(annotation):
-            arg_values = extract_literal_values(arg)
-            if arg_values:
-                values.extend(arg_values)
-        return values
-
-    # Not a Literal
-    return []
+    return [value for value in values if value != ""]
 
 
 @dataclass
