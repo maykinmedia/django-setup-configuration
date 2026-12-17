@@ -36,6 +36,8 @@ from ruamel.yaml.scalarstring import LiteralScalarString
 from django_setup_configuration.configuration import BaseConfigurationStep
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from typing_extensions import TypeForm
 
 NO_EXAMPLE = object()
@@ -47,21 +49,22 @@ def extract_literal_values(annotation: TypeForm[object] | None) -> list[object]:
     member values of an Enum, and those of every Literal and Enum in an
     Annotated, Union or tuple. The empty string is left out.
     """
+    values: Iterable[object]
     match get_origin(annotation), annotation:
         case typing.Literal, _:
             values = get_args(annotation)
         case _, type() as enum_type if issubclass(enum_type, Enum):
             values = [member.value for member in enum_type]
         case typing.Annotated, _:
-            return extract_literal_values(get_args(annotation)[0])
+            values = extract_literal_values(get_args(annotation)[0])
         case typing.Union | types.UnionType | builtins.tuple, _:
-            return [
+            values = [
                 value
                 for arg in get_args(annotation)
                 for value in extract_literal_values(arg)
             ]
         case _:
-            return []
+            values = []
 
     return [value for value in values if value != ""]
 
